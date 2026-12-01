@@ -225,9 +225,11 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
       currentIndex: selection != null ? 2 : 1,
     );
 
-    // Sticky, backend-authoritative primary action. The wording only ever
-    // reflects the current (never assumed) state of the checkout flow.
-    Widget stickyBar() => DecoratedBox(
+    // Checkout footer: backend-authoritative primary action rendered as the
+    // final section of the scrollable checkout content (never fixed). The
+    // wording only ever reflects the current (never assumed) state of the
+    // checkout flow.
+    Widget checkoutFooter() => DecoratedBox(
       decoration: const BoxDecoration(
         color: Colors.white,
         border: Border(top: BorderSide(color: DoodhColors.line)),
@@ -329,6 +331,9 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
                             ),
                           ],
                         ),
+                        const SizedBox(height: DoodhSpacing.lg),
+                        checkoutFooter(),
+                        const SizedBox(height: DoodhSpacing.xl),
                       ],
                     )
                   : ListView(
@@ -341,22 +346,19 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
                           const SizedBox(height: DoodhSpacing.lg),
                           summarySection(),
                         ],
+                        const SizedBox(height: DoodhSpacing.lg),
+                        checkoutFooter(),
+                        const SizedBox(height: DoodhSpacing.xl),
                       ],
                     ),
             ),
-      bottomNavigationBar: isEmpty
-          ? const CustomerBottomNavigation(currentPath: '/checkout')
-          : Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                stickyBar(),
-                const CustomerBottomNavigation(currentPath: '/checkout'),
-              ],
-            ),
+      bottomNavigationBar: const CustomerBottomNavigation(
+        currentPath: '/checkout',
+      ),
     );
   }
 
-  /// Builds the sticky primary action for the current checkout state.
+  /// Builds the checkout primary action for the current checkout state.
   ///
   /// - Before a server quote exists the only valid next step is a preview.
   /// - Once the authoritative quote exists the user can create the order.
@@ -1587,9 +1589,10 @@ class _CustomerOrderCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final visibleItems = order.items.take(3).toList(growable: false);
+    final humanizedOrderStatus = humanizeOrderStatus(order.status);
     return DoodhCard(
       semanticLabel:
-          '${order.orderNumber}, order status ${order.status}, '
+          '${order.orderNumber}, order status $humanizedOrderStatus, '
           'payment status ${_paymentLabel(order)}, '
           'delivery status ${_deliveryLabel(order)}, ${order.formattedTotal}',
       onTap: onTap,
@@ -1631,12 +1634,17 @@ class _CustomerOrderCard extends StatelessWidget {
                   ],
                 ),
               ),
-              Text(
-                order.formattedTotal,
-                maxLines: 1,
-                style: theme.textTheme.titleLarge?.copyWith(
-                  fontSize: 18,
-                  fontWeight: FontWeight.w800,
+              Flexible(
+                child: Text(
+                  order.formattedTotal,
+                  maxLines: 1,
+                  softWrap: false,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.end,
+                  style: theme.textTheme.titleLarge?.copyWith(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w800,
+                  ),
                 ),
               ),
             ],
@@ -1646,7 +1654,7 @@ class _CustomerOrderCard extends StatelessWidget {
             spacing: DoodhSpacing.xs,
             runSpacing: DoodhSpacing.xs,
             children: [
-              _LabeledStatusPill(label: 'Order', value: order.status),
+              _LabeledStatusPill(label: 'Order', value: humanizedOrderStatus),
               _LabeledStatusPill(label: 'Payment', value: _paymentLabel(order)),
               _LabeledStatusPill(
                 label: 'Delivery',
@@ -1690,14 +1698,20 @@ class _CustomerOrderCard extends StatelessWidget {
                 child: Text(
                   '${order.addressLabel}, ${order.city}',
                   maxLines: 1,
+                  softWrap: false,
                   overflow: TextOverflow.ellipsis,
                 ),
               ),
               const SizedBox(width: DoodhSpacing.sm),
-              Text(
-                'View details',
-                style: theme.textTheme.labelLarge?.copyWith(
-                  color: theme.colorScheme.primary,
+              Flexible(
+                child: Text(
+                  'View details',
+                  maxLines: 1,
+                  softWrap: false,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.labelLarge?.copyWith(
+                    color: theme.colorScheme.primary,
+                  ),
                 ),
               ),
               const Icon(Icons.chevron_right),
@@ -1722,16 +1736,67 @@ class _LabeledStatusPill extends StatelessWidget {
 
 String _paymentLabel(OrderSummary order) {
   final status = order.paymentStatus?.trim();
-  if (status != null && status.isNotEmpty) return status;
-  return order.status.toLowerCase() == 'pendingpayment'
+  if (status != null && status.isNotEmpty) return humanizeOrderStatus(status);
+  return order.status.toLowerCase().replaceAll(RegExp(r'[\s_]+'), '') ==
+          'pendingpayment'
       ? 'Pending'
       : 'Not available';
 }
 
 String _deliveryLabel(OrderSummary order) {
   final status = order.deliveryStatus?.trim();
-  return status == null || status.isEmpty ? 'Not scheduled' : status;
+  return status == null || status.isEmpty
+      ? 'Not scheduled'
+      : humanizeOrderStatus(status);
 }
+
+/// Client-side humanization for order/payment/delivery statuses.
+///
+/// Explicit mappings keep known API values readable; unknown values fall
+/// back to a title-cased split of camel/snake/kebab input so the UI never
+/// shows raw identifiers like `OutForDelivery`. No API change.
+String humanizeOrderStatus(String raw) {
+  final normalized = raw.trim().toLowerCase().replaceAll(RegExp(r'[\s_\-]+'), '');
+  const mapping = <String, String>{
+    'pending': 'Pending',
+    'pendingpayment': 'Pending',
+    'initiated': 'Pending',
+    'processing': 'Processing',
+    'confirmed': 'Confirmed',
+    'assigned': 'Assigned',
+    'outfordelivery': 'Out for delivery',
+    'arrived': 'Arrived',
+    'delivered': 'Delivered',
+    'completed': 'Completed',
+    'success': 'Paid',
+    'captured': 'Paid',
+    'paid': 'Paid',
+    'failed': 'Failed',
+    'failure': 'Failed',
+    'cancelled': 'Cancelled',
+    'canceled': 'Cancelled',
+    'rejected': 'Rejected',
+    'refunded': 'Refunded',
+    'scheduled': 'Scheduled',
+    'readyforassignment': 'Ready for assignment',
+    'pickedup': 'Picked up',
+  };
+  final mapped = mapping[normalized];
+  if (mapped != null) return mapped;
+  var spaced = raw
+      .replaceAll('_', ' ')
+      .replaceAll('-', ' ')
+      .replaceAllMapped(
+        RegExp(r'(?<=[a-z])(?=[A-Z])'),
+        (match) => ' ',
+      )
+      .replaceAll(RegExp(r'\s+'), ' ')
+      .trim();
+  if (spaced.isEmpty) return 'Unknown';
+  return spaced[0].toUpperCase() + spaced.substring(1);
+}
+
+String humanizeOrderTypeStatus(String raw) => humanizeOrderStatus(raw);
 
 DoodhStatusTone _statusTone(String status) {
   final normalized = status.toLowerCase();
@@ -1750,7 +1815,8 @@ DoodhStatusTone _statusTone(String status) {
   if (normalized.contains('success') ||
       normalized.contains('deliver') ||
       normalized.contains('confirm') ||
-      normalized.contains('complete')) {
+      normalized.contains('complete') ||
+      normalized.contains('paid')) {
     return DoodhStatusTone.success;
   }
   return DoodhStatusTone.neutral;
@@ -2009,7 +2075,10 @@ class _OrderTrustHeader extends StatelessWidget {
         spacing: DoodhSpacing.xs,
         runSpacing: DoodhSpacing.xs,
         children: [
-          _LabeledStatusPill(label: 'Order', value: order.status),
+          _LabeledStatusPill(
+            label: 'Order',
+            value: humanizeOrderStatus(order.status),
+          ),
           _LabeledStatusPill(label: 'Payment', value: _paymentLabel(order)),
           _LabeledStatusPill(label: 'Delivery', value: _deliveryLabel(order)),
         ],

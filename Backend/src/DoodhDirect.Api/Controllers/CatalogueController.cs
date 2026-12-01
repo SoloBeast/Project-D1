@@ -261,10 +261,25 @@ public sealed record UpsertProductApiRequest(
     // this property the JSON binder silently dropped the field — the product
     // saved with no charge mappings at all. Null means "not supplied" (the
     // service then treats it as no charges, matching the application default).
-    IReadOnlyList<Guid>? ApplicableChargeIds = null)
+    IReadOnlyList<Guid>? ApplicableChargeIds = null,
+    // Location eligibility (a product-level flag). MUST be bound here: the admin
+    // clients already send `allowOrderOutsideBranchRadius`, and without this
+    // property the JSON binder silently dropped the field — the switch saved
+    // with HTTP 200 while the column kept its previous value. Null means "not
+    // supplied" and preserves the stored value on update.
+    bool? AllowOrderOutsideBranchRadius = null)
 {
     public UpsertProductRequest ToApplicationRequest() =>
-        new(Sku, Name, Description, CategoryId, UnitOfMeasure, Price, BranchIds, ApplicableChargeIds);
+        new(
+            Sku,
+            Name,
+            Description,
+            CategoryId,
+            UnitOfMeasure,
+            Price,
+            BranchIds,
+            ApplicableChargeIds,
+            AllowOrderOutsideBranchRadius);
 }
 
 public sealed record UpsertProductCategoryApiRequest(

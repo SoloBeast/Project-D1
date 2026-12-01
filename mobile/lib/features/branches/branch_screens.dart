@@ -8,6 +8,7 @@ import 'package:doodh_direct_mobile/features/customer/customer_controller.dart';
 import 'package:doodh_direct_mobile/features/customer/customer_models.dart';
 import 'package:doodh_direct_mobile/features/customer/google_map_coordinate_picker.dart';
 import 'package:doodh_direct_mobile/features/customer/maps_script_loader.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -462,6 +463,9 @@ class _BranchFormScreenState extends ConsumerState<BranchFormScreen> {
   }
 
   Future<void> _loadGoogleMaps() async {
+    // Native Android/iOS render through the google_maps_flutter plugin
+    // (manifest / GMSServices key), so no Web JavaScript loader is needed.
+    if (!kIsWeb) return;
     final token = ref.read(sessionControllerProvider).session?.accessToken;
     String? key;
     if (token != null) {

@@ -121,9 +121,6 @@ class _ProductCatalogueScreenState
                       onCategorySelected: (categoryId) => ref
                           .read(catalogueControllerProvider.notifier)
                           .selectCategory(categoryId),
-                      onAvailabilityChanged: (value) => ref
-                          .read(catalogueControllerProvider.notifier)
-                          .setAvailableOnly(value: value),
                     ),
                   ),
                   if (state.visibleProducts.isEmpty)
@@ -237,14 +234,12 @@ class _CatalogueControls extends StatelessWidget {
     required this.searchController,
     required this.onSearchChanged,
     required this.onCategorySelected,
-    required this.onAvailabilityChanged,
   });
 
   final CatalogueState state;
   final TextEditingController searchController;
   final ValueChanged<String> onSearchChanged;
   final ValueChanged<String?> onCategorySelected;
-  final ValueChanged<bool> onAvailabilityChanged;
 
   @override
   Widget build(BuildContext context) {
@@ -313,29 +308,18 @@ class _CatalogueControls extends StatelessWidget {
                 ),
               ],
               const SizedBox(height: DoodhSpacing.sm),
-              Row(
-                children: [
-                  FilterChip(
-                    key: const ValueKey('catalogue-availability-filter'),
-                    selected: state.availableOnly,
-                    onSelected: onAvailabilityChanged,
-                    avatar: state.availableOnly
-                        ? const Icon(Icons.check_rounded, size: 18)
-                        : const Icon(Icons.inventory_2_outlined, size: 18),
-                    label: const Text('Available now'),
-                  ),
-                  const Spacer(),
-                  Semantics(
-                    liveRegion: true,
-                    container: true,
-                    child: Text(
-                      '$count product${count == 1 ? '' : 's'} · $categoryLabel',
-                      style: theme.textTheme.labelLarge?.copyWith(
-                        color: DoodhColors.muted,
-                      ),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: Semantics(
+                  liveRegion: true,
+                  container: true,
+                  child: Text(
+                    '$count product${count == 1 ? '' : 's'} · $categoryLabel',
+                    style: theme.textTheme.labelLarge?.copyWith(
+                      color: DoodhColors.muted,
                     ),
                   ),
-                ],
+                ),
               ),
               if (state.isLoading) ...[
                 const SizedBox(height: DoodhSpacing.sm),
@@ -989,42 +973,61 @@ class _AdminCatalogueScreenState extends ConsumerState<AdminCatalogueScreen> {
               onRetry: () =>
                   ref.read(adminCatalogueControllerProvider.notifier).load(),
             )
-          : RefreshIndicator(
-              onRefresh: () =>
-                  ref.read(adminCatalogueControllerProvider.notifier).load(),
-              child: Center(
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(
-                    maxWidth: DoodhContentMax.wide,
-                  ),
-                  child: ListView(
-                    padding: DoodhSpacing.pagePadding,
-                    children: [
-                      _managementHeader(context),
-                      const SizedBox(height: DoodhSpacing.sm),
-                      _tabs(context),
-                      const SizedBox(height: DoodhSpacing.md),
-                      if (state.errorMessage != null)
-                        Padding(
-                          padding: const EdgeInsets.only(bottom: DoodhSpacing.sm),
-                          child: Text(
-                            state.errorMessage!,
-                            style: TextStyle(
-                              color: Theme.of(context).colorScheme.error,
+          : LayoutBuilder(
+              // Measured available width, not MediaQuery: the products table
+              // only earns its keep with 1000dp of real space.
+              builder: (context, constraints) {
+                final wideCatalogue =
+                    constraints.maxWidth >= DoodhBreakpoints.wide;
+                return RefreshIndicator(
+                  onRefresh: () => ref
+                      .read(adminCatalogueControllerProvider.notifier)
+                      .load(),
+                  child: Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(
+                        maxWidth: DoodhContentMax.wide,
+                      ),
+                      child: ListView(
+                        padding: DoodhSpacing.pagePadding,
+                        children: [
+                          _managementHeader(context),
+                          const SizedBox(height: DoodhSpacing.sm),
+                          _tabs(context),
+                          const SizedBox(height: DoodhSpacing.md),
+                          if (state.errorMessage != null)
+                            Padding(
+                              padding: const EdgeInsets.only(
+                                bottom: DoodhSpacing.sm,
+                              ),
+                              child: Text(
+                                state.errorMessage!,
+                                style: TextStyle(
+                                  color: Theme.of(context).colorScheme.error,
+                                ),
+                              ),
                             ),
-                          ),
-                        ),
-                      // Strict tab split: the Products tab shows only the
-                      // products card, the Categories tab only categories.
-                      if (_tab == 0)
-                        _productsCard(context, state)
-                      else
-                        _categoriesCard(context, state, standalone: true),
-                      const SizedBox(height: DoodhSpacing.xxxl),
-                    ],
+                          // Strict tab split: the Products tab shows only the
+                          // products card, the Categories tab only categories.
+                          if (_tab == 0)
+                            _productsCard(
+                              context,
+                              state,
+                              wide: wideCatalogue,
+                            )
+                          else
+                            _categoriesCard(
+                              context,
+                              state,
+                              standalone: true,
+                            ),
+                          const SizedBox(height: DoodhSpacing.xxxl),
+                        ],
+                      ),
+                    ),
                   ),
-                ),
-              ),
+                );
+              },
             ),
     );
   }
@@ -1225,7 +1228,15 @@ class _AdminCatalogueScreenState extends ConsumerState<AdminCatalogueScreen> {
     ),
   );
 
-  Widget _productsCard(BuildContext context, AdminCatalogueState state) {
+  Widget _productsCard(
+    BuildContext context,
+    AdminCatalogueState state, {
+    required bool wide,
+  }) {
+    // The data table is a desktop tool: phones and tablets (below the shared
+    // wide breakpoint) get the product card list instead of a horizontally
+    // scrolled grid.
+    final compact = !wide;
     final filtered = _filteredProducts(state);
     final total = filtered.length;
     final pageCount = total == 0 ? 1 : ((total - 1) ~/ _pageSize) + 1;
@@ -1255,7 +1266,11 @@ class _AdminCatalogueScreenState extends ConsumerState<AdminCatalogueScreen> {
                 ),
               ),
               FilledButton.icon(
-                onPressed: () => _startProductDraft(),
+                // Phones create through the existing product dialog, which
+                // saves with saveProduct(null, ...); the in-grid draft row
+                // only exists in the desktop table.
+                onPressed: () =>
+                    compact ? _editProduct(context) : _startProductDraft(),
                 style: FilledButton.styleFrom(
                   backgroundColor: _panelGreen,
                   shape: RoundedRectangleBorder(
@@ -1360,7 +1375,18 @@ class _AdminCatalogueScreenState extends ConsumerState<AdminCatalogueScreen> {
               title: 'No products',
               message: 'Create the first catalogue product.',
             )
-          else ...[
+          else if (compact) ...[
+            _productCardList(visible),
+            const SizedBox(height: DoodhSpacing.sm),
+            _compactPaginationFooter(
+              start: total == 0 ? 0 : start + 1,
+              end: end,
+              total: total,
+              page: page,
+              pageCount: pageCount,
+              onPage: (next) => setState(() => _productPage = next),
+            ),
+          ] else ...[
             _tableScroll(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1555,6 +1581,136 @@ class _AdminCatalogueScreenState extends ConsumerState<AdminCatalogueScreen> {
       },
     ),
   );
+
+  /// Phone pager: range and page counter above 48dp controls. The jump-to-end
+  /// controls are dropped when the row cannot hold five targets at the
+  /// minimum size, so the footer never scrolls horizontally.
+  Widget _compactPaginationFooter({
+    required int start,
+    required int end,
+    required int total,
+    required int page,
+    required int pageCount,
+    required ValueChanged<int> onPage,
+  }) {
+    Widget button({
+      required Key key,
+      required String tooltip,
+      required IconData icon,
+      required VoidCallback? onPressed,
+    }) => IconButton(
+      key: key,
+      tooltip: tooltip,
+      onPressed: onPressed,
+      style: IconButton.styleFrom(
+        minimumSize: const Size(48, 48),
+        padding: EdgeInsets.zero,
+      ),
+      icon: Icon(icon, size: 22),
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Wrap(
+          spacing: 12,
+          runSpacing: 4,
+          alignment: WrapAlignment.spaceBetween,
+          children: [
+            Text('$start-$end of $total'),
+            Text(
+              'Page ${page + 1} of $pageCount',
+              style: const TextStyle(fontWeight: FontWeight.w700),
+            ),
+          ],
+        ),
+        const SizedBox(height: 4),
+        LayoutBuilder(
+          builder: (context, constraints) {
+            // Four 48dp targets need 192dp; keep the jump controls only when
+            // the card is wide enough for them.
+            final showJumps = constraints.maxWidth >= 224;
+            return Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                if (showJumps)
+                  button(
+                    key: const ValueKey('catalogue-page-first'),
+                    tooltip: 'First page',
+                    icon: Icons.first_page_rounded,
+                    onPressed: page > 0 ? () => onPage(0) : null,
+                  ),
+                button(
+                  key: const ValueKey('catalogue-page-previous'),
+                  tooltip: 'Previous page',
+                  icon: Icons.chevron_left_rounded,
+                  onPressed: page > 0 ? () => onPage(page - 1) : null,
+                ),
+                button(
+                  key: const ValueKey('catalogue-page-next'),
+                  tooltip: 'Next page',
+                  icon: Icons.chevron_right_rounded,
+                  onPressed: page < pageCount - 1
+                      ? () => onPage(page + 1)
+                      : null,
+                ),
+                if (showJumps)
+                  button(
+                    key: const ValueKey('catalogue-page-last'),
+                    tooltip: 'Last page',
+                    icon: Icons.last_page_rounded,
+                    onPressed: page < pageCount - 1
+                        ? () => onPage(pageCount - 1)
+                        : null,
+                  ),
+              ],
+            );
+          },
+        ),
+      ],
+    );
+  }
+
+  /// Products as cards, in the same order and page slice as the table.
+  Widget _productCardList(List<CatalogueProduct> visible) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      for (var index = 0; index < visible.length; index++) ...[
+        if (index > 0) const SizedBox(height: DoodhSpacing.sm),
+        _ProductAdminCard(
+          key: ValueKey('product-card-${visible[index].publicId}'),
+          product: visible[index],
+          onOpenDetails: () => _editProduct(context, visible[index]),
+          onToggleActive: (value) => ref
+              .read(adminCatalogueControllerProvider.notifier)
+              .setProductActive(visible[index].publicId, value),
+          onOpenAvailability: () => _editAvailability(context, visible[index]),
+          onOutsideRadiusChanged: (value) => ref
+              .read(adminCatalogueControllerProvider.notifier)
+              .saveProduct(
+                visible[index].publicId,
+                _draftWithOutsideRadius(visible[index], value),
+              ),
+        ),
+      ],
+    ],
+  );
+
+  /// The product exactly as stored except for the location flag — the same
+  /// full-draft replace the in-grid Outside radius switch saves.
+  ProductDraft _draftWithOutsideRadius(CatalogueProduct product, bool value) {
+    final base = ProductDraft.fromProduct(product);
+    return ProductDraft(
+      sku: base.sku,
+      name: base.name,
+      description: base.description,
+      categoryId: base.categoryId,
+      unitOfMeasure: base.unitOfMeasure,
+      price: base.price,
+      branchIds: base.branchIds,
+      chargeIds: base.chargeIds,
+      allowOrderOutsideBranchRadius: value,
+    );
+  }
 
   Widget _categoriesCard(
     BuildContext context,
@@ -1787,6 +1943,174 @@ class _AdminCatalogueScreenState extends ConsumerState<AdminCatalogueScreen> {
           .read(adminCatalogueControllerProvider.notifier)
           .setBranchAvailability(product.publicId, draft);
     }
+  }
+}
+
+/// Phone/tablet product card. Mirrors the grid row's tools — the detail form
+/// (image plus every field), the active switch, branch availability and the
+/// outside radius flag — so no admin capability is lost below the desktop
+/// breakpoint.
+class _ProductAdminCard extends StatelessWidget {
+  const _ProductAdminCard({
+    super.key,
+    required this.product,
+    required this.onOpenDetails,
+    required this.onToggleActive,
+    required this.onOpenAvailability,
+    required this.onOutsideRadiusChanged,
+  });
+
+  final CatalogueProduct product;
+  final VoidCallback onOpenDetails;
+  final ValueChanged<bool> onToggleActive;
+  final VoidCallback onOpenAvailability;
+  final ValueChanged<bool> onOutsideRadiusChanged;
+
+  Widget _toggle({
+    required Key key,
+    required String label,
+    required bool value,
+    required ValueChanged<bool> onChanged,
+  }) => Row(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      Switch(key: key, value: value, onChanged: onChanged),
+      Flexible(child: Text(label, overflow: TextOverflow.ellipsis)),
+    ],
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    // The switches read the stored product (like the grid row): the controller
+    // reloads after each save, so they always show the persisted value.
+    final active = product.isActive;
+    final outsideRadius = product.allowOrderOutsideBranchRadius;
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: DoodhColors.line),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _CatalogueRowThumb(product: product),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      product.name,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w800,
+                        fontSize: 15,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      product.sku,
+                      style: const TextStyle(
+                        color: DoodhColors.muted,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        letterSpacing: 0.3,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      '${product.category.name} · ${product.unitLabel}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: DoodhColors.muted,
+                        fontSize: 12,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 4,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Text(
+                product.formattedPrice,
+                style: const TextStyle(
+                  fontWeight: FontWeight.w800,
+                  fontSize: 14,
+                ),
+              ),
+              DoodhStatusPill(
+                label: active ? 'Active' : 'Inactive',
+                tone: active
+                    ? DoodhStatusTone.success
+                    : DoodhStatusTone.neutral,
+              ),
+            ],
+          ),
+          const Divider(height: 20),
+          Wrap(
+            spacing: 16,
+            runSpacing: 4,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              _toggle(
+                key: ValueKey('product-card-active-${product.publicId}'),
+                label: 'Active',
+                value: active,
+                onChanged: onToggleActive,
+              ),
+              _toggle(
+                key: ValueKey(
+                  'product-card-outside-radius-${product.publicId}',
+                ),
+                label: 'Outside radius',
+                value: outsideRadius,
+                onChanged: onOutsideRadiusChanged,
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              OutlinedButton.icon(
+                key: ValueKey('product-card-details-${product.publicId}'),
+                onPressed: onOpenDetails,
+                style: OutlinedButton.styleFrom(
+                  minimumSize: const Size(0, 48),
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                ),
+                icon: const Icon(Icons.edit_outlined, size: 18),
+                label: const Text('Edit'),
+              ),
+              OutlinedButton.icon(
+                key: ValueKey('product-card-availability-${product.publicId}'),
+                onPressed: onOpenAvailability,
+                style: OutlinedButton.styleFrom(
+                  minimumSize: const Size(0, 48),
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                ),
+                icon: const Icon(Icons.store_outlined, size: 18),
+                label: const Text('Availability'),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
   }
 }
 
@@ -3285,6 +3609,12 @@ class _ProductDialogState extends ConsumerState<_ProductDialog> {
                 // included) — the server applies replace semantics and
                 // removes anything missing from this list.
                 chargeIds: _selectedChargeIds.toList(growable: false),
+                // This dialog has no location-eligibility control, so it must
+                // carry the product's stored value through unchanged: the
+                // draft defaults to false, which would clear a flag enabled
+                // from the grid row. New products keep the server default.
+                allowOrderOutsideBranchRadius:
+                    widget.product?.allowOrderOutsideBranchRadius ?? false,
               ),
               imageChange: _imageChange,
             ));
@@ -3555,6 +3885,9 @@ class _AvailabilityDialogState extends State<_AvailabilityDialog> {
       mainAxisSize: MainAxisSize.min,
       children: [
         DropdownButtonFormField<String>(
+          // isExpanded keeps a long branch label from overflowing the dialog
+          // row on a phone.
+          isExpanded: true,
           initialValue: _branchId,
           decoration: const InputDecoration(labelText: 'Branch'),
           items: widget.branches

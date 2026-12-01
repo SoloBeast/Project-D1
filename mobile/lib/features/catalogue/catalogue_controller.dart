@@ -23,7 +23,6 @@ class CatalogueState {
     this.categories = const [],
     this.selectedCategoryId,
     this.searchQuery = '',
-    this.availableOnly = false,
     this.isLoading = false,
     this.errorMessage,
   });
@@ -35,10 +34,6 @@ class CatalogueState {
   /// Client-side search term over the already-loaded catalogue. Kept purely in
   /// memory; it never changes which API call is made.
   final String searchQuery;
-
-  /// When true, only products flagged available by at least one branch are
-  /// shown. Presentation filter over authoritative availability data.
-  final bool availableOnly;
 
   final bool isLoading;
   final String? errorMessage;
@@ -52,7 +47,6 @@ class CatalogueState {
     final query = searchQuery.trim().toLowerCase();
     return products
         .where((product) {
-          if (availableOnly && !product.isAvailable) return false;
           if (query.isEmpty) return true;
           return product.name.toLowerCase().contains(query) ||
               product.category.name.toLowerCase().contains(query) ||
@@ -62,8 +56,8 @@ class CatalogueState {
         .toList(growable: false);
   }
 
-  /// True when filters are narrowing the full product list.
-  bool get hasActiveFilters => searchQuery.trim().isNotEmpty || availableOnly;
+  /// True when the search term is narrowing the full product list.
+  bool get hasActiveFilters => searchQuery.trim().isNotEmpty;
 
   CatalogueState copyWith({
     List<CatalogueProduct>? products,
@@ -71,7 +65,6 @@ class CatalogueState {
     String? selectedCategoryId,
     bool clearCategory = false,
     String? searchQuery,
-    bool? availableOnly,
     bool? isLoading,
     String? errorMessage,
     bool clearError = false,
@@ -82,7 +75,6 @@ class CatalogueState {
         ? null
         : selectedCategoryId ?? this.selectedCategoryId,
     searchQuery: searchQuery ?? this.searchQuery,
-    availableOnly: availableOnly ?? this.availableOnly,
     isLoading: isLoading ?? this.isLoading,
     errorMessage: clearError ? null : errorMessage ?? this.errorMessage,
   );
@@ -117,15 +109,10 @@ class CatalogueController extends Notifier<CatalogueState> {
     state = state.copyWith(searchQuery: query);
   }
 
-  /// Toggles the presentation-only availability filter.
-  void setAvailableOnly({required bool value}) {
-    state = state.copyWith(availableOnly: value);
-  }
-
-  /// Clears every in-memory filter (search + availability) without changing
+  /// Clears the in-memory search filter without changing
   /// the selected category or reloading from the server.
   void clearFilters() {
-    state = state.copyWith(searchQuery: '', availableOnly: false);
+    state = state.copyWith(searchQuery: '');
   }
 
   Future<void> selectCategory(String? categoryId) async {

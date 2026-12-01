@@ -166,6 +166,142 @@ void main() {
       expect(pumped.repository.lastStatus, DeliveryStatus.delivered);
     });
   });
+
+  group('manager delivery card responsive layout', () {
+    // Long document reference seeded by the fake repository; on a narrow
+    // screen the status pill used to consume the title row and force this to
+    // wrap per character.
+    const longReference = 'Subscription SUB/DB0001/26-27/000001';
+    const readyId = 'delivery-SUB-aaa-20261016';
+
+    Future<void> pumpAt(
+      WidgetTester tester,
+      Size size, {
+      double textScale = 1.0,
+    }) async {
+      await _pumpManagementAt(tester, size, textScale: textScale);
+      // The deliveries card sits below the hero; bring its rows into the
+      // viewport (sliver children outside it are unmounted).
+      await tester.drag(find.byType(ListView).first, const Offset(0, -240));
+      await tester.pumpAndSettle();
+    }
+
+    void expectSingleLineReference(WidgetTester tester) {
+      final text = tester.widget<Text>(find.text(longReference));
+      expect(text.maxLines, 1);
+      expect(text.overflow, TextOverflow.ellipsis);
+      expect(text.softWrap, isFalse);
+    }
+
+    void expectControlsVisible(WidgetTester tester) {
+      // The selectable row keeps its checkbox, both rows keep the navigation
+      // chevron and their status pill.
+      expect(find.byType(Checkbox), findsOneWidget);
+      expect(find.byIcon(Icons.chevron_right), findsNWidgets(2));
+      expect(find.text('Ready for assignment'), findsOneWidget);
+      expect(find.text('Assigned'), findsOneWidget);
+      // Item information stays readable.
+      expect(find.text('Fresh Buffalo Milk · 1 litre'), findsOneWidget);
+    }
+
+    testWidgets('320x640 uses the compact card without overflow', (
+      tester,
+    ) async {
+      await pumpAt(tester, const Size(320, 640));
+
+      expect(tester.takeException(), isNull);
+      expect(
+        find.byKey(const ValueKey('managed-delivery-compact-$readyId')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('managed-delivery-wide-$readyId')),
+        findsNothing,
+      );
+      expectSingleLineReference(tester);
+      expectControlsVisible(tester);
+    });
+
+    testWidgets('360x740 at 1.3 text scale keeps a single-line reference', (
+      tester,
+    ) async {
+      await pumpAt(tester, const Size(360, 740), textScale: 1.3);
+
+      expect(tester.takeException(), isNull);
+      expect(
+        find.byKey(const ValueKey('managed-delivery-compact-$readyId')),
+        findsOneWidget,
+      );
+      expectSingleLineReference(tester);
+      expectControlsVisible(tester);
+    });
+
+    testWidgets('412x915 uses the compact card without overflow', (
+      tester,
+    ) async {
+      await pumpAt(tester, const Size(412, 915));
+
+      expect(tester.takeException(), isNull);
+      expect(
+        find.byKey(const ValueKey('managed-delivery-compact-$readyId')),
+        findsOneWidget,
+      );
+      expectSingleLineReference(tester);
+      expectControlsVisible(tester);
+    });
+
+    testWidgets('800x1200 keeps the wide ListTile row', (tester) async {
+      await pumpAt(tester, const Size(800, 1200));
+
+      expect(tester.takeException(), isNull);
+      expect(
+        find.byKey(const ValueKey('managed-delivery-wide-$readyId')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('managed-delivery-compact-$readyId')),
+        findsNothing,
+      );
+      expectSingleLineReference(tester);
+      expectControlsVisible(tester);
+    });
+
+    testWidgets('1280x900 keeps the wide ListTile row', (tester) async {
+      await pumpAt(tester, const Size(1280, 900));
+
+      expect(tester.takeException(), isNull);
+      expect(
+        find.byKey(const ValueKey('managed-delivery-wide-$readyId')),
+        findsOneWidget,
+      );
+      expectSingleLineReference(tester);
+      expectControlsVisible(tester);
+    });
+
+    testWidgets('compact card keeps selection behaviour unchanged', (
+      tester,
+    ) async {
+      await _pumpManagementAt(tester, const Size(360, 740));
+      await tester.ensureVisible(find.byType(Checkbox));
+      await tester.pumpAndSettle();
+
+      // Nothing is selected until the ready-for-assignment row is ticked.
+      expect(find.text('0 selected'), findsOneWidget);
+      expect(tester.widget<Checkbox>(find.byType(Checkbox)).value, isFalse);
+
+      await tester.tap(find.byType(Checkbox));
+      await tester.pumpAndSettle();
+
+      expect(tester.widget<Checkbox>(find.byType(Checkbox)).value, isTrue);
+      expect(find.text('1 selected'), findsOneWidget);
+
+      await tester.tap(find.byType(Checkbox));
+      await tester.pumpAndSettle();
+
+      expect(tester.widget<Checkbox>(find.byType(Checkbox)).value, isFalse);
+      expect(find.text('0 selected'), findsOneWidget);
+    });
+  });
 }
 
 class _StubPage extends StatelessWidget {
@@ -188,16 +324,35 @@ class _Pumped {
 Future<_Pumped> _pumpManagement(WidgetTester tester, [AuthSession? session]) =>
     _pump(tester, '/delivery-management/branch/7', session ?? _managerSession);
 
+/// Manager screen at an exact viewport / text scale, for the responsive
+/// layout group (`_pumpManagement` keeps the default 800x1200 surface).
+Future<_Pumped> _pumpManagementAt(
+  WidgetTester tester,
+  Size size, {
+  double textScale = 1.0,
+  AuthSession? session,
+}) => _pump(
+  tester,
+  '/delivery-management/branch/7',
+  session ?? _managerSession,
+  size: size,
+  textScale: textScale,
+);
+
 Future<_Pumped> _pumpStaff(WidgetTester tester) =>
     _pump(tester, '/delivery', _staffSession);
 
 Future<_Pumped> _pump(
   WidgetTester tester,
   String location,
-  AuthSession session,
-) async {
-  await tester.binding.setSurfaceSize(const Size(800, 1200));
+  AuthSession session, {
+  Size size = const Size(800, 1200),
+  double textScale = 1.0,
+}) async {
+  await tester.binding.setSurfaceSize(size);
   addTearDown(() => tester.binding.setSurfaceSize(null));
+  tester.binding.platformDispatcher.textScaleFactorTestValue = textScale;
+  addTearDown(tester.binding.platformDispatcher.clearTextScaleFactorTestValue);
   final repository = _FakeDeliveryRepository();
   final router = GoRouter(
     initialLocation: location,

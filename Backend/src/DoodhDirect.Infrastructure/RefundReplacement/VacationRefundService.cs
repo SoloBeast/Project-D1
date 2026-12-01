@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json;
 using DoodhDirect.Application.Abstractions;
 using DoodhDirect.Application.Common;
+using DoodhDirect.Application.Identity;
 using DoodhDirect.Application.Notifications;
 using DoodhDirect.Application.RefundReplacement;
 using DoodhDirect.Application.Setup;
@@ -480,6 +481,61 @@ public sealed class VacationRefundService(
     internal static string OccurrenceCreditKey(Guid requestPublicId, Guid occurrencePublicId) =>
         $"vacation-refund:{requestPublicId:N}:occurrence-{occurrencePublicId:N}";
 
+    /// New-request fan-out: support staff and the dairy manager are notified
+    /// whenever a vacation-refund request is created for review, mirroring
+    /// the refund/replacement ticket path. Branch-scoped plus global
+    /// assignments; one deterministic event per recipient keeps background
+    /// retries free of duplicates.
+    private async Task AddStaffTicketRaisedEventsAsync(
+        VacationRefundRequest request,
+        Subscription subscription,
+        DateTime occurredAt,
+        CancellationToken cancellationToken)
+    {
+        var staffRoleCodes = new[]
+        {
+            AuthorizationCodes.Owner,
+            AuthorizationCodes.SystemAdmin,
+            AuthorizationCodes.DairyManager,
+            AuthorizationCodes.CustomerSupport
+        };
+        var recipientIds = await dbContext.UserRoles
+            .AsNoTracking()
+            .Where(x => (x.BranchId == subscription.BranchId || x.BranchId == null)
+                && staffRoleCodes.Contains(x.Role.Code)
+                && x.Role.IsActive
+                && x.User.IsActive)
+            .Select(x => x.UserId)
+            .Distinct()
+            .ToListAsync(cancellationToken);
+        var customerName = await dbContext.Users
+            .AsNoTracking()
+            .Where(x => x.Id == subscription.CustomerId)
+            .Select(x => x.DisplayName)
+            .SingleOrDefaultAsync(cancellationToken)
+            ?? "Customer";
+
+        foreach (var userId in recipientIds)
+        {
+            notificationEventWriter.Add(new NotificationEventRequest(
+                userId,
+                NotificationEventTypes.VacationRefundRequested,
+                $"vacation-refund:{request.PublicId:N}:requested:staff:{userId}",
+                new Dictionary<string, string>
+                {
+                    ["requestId"] = request.PublicId.ToString(),
+                    ["requestNumber"] = request.RequestNumber,
+                    ["subscriptionId"] = subscription.PublicId.ToString(),
+                    ["occurrenceCount"] = request.OccurrenceCount.ToString(CultureInfo.InvariantCulture),
+                    ["amount"] = request.TotalAmount.ToString("0.00", CultureInfo.InvariantCulture),
+                    ["customerName"] = customerName,
+                    ["message"] = $"New vacation-refund request {request.RequestNumber} from {customerName} for {request.OccurrenceCount} skipped deliveries."
+                },
+                $"/staff/vacation-refunds/{request.PublicId}",
+                occurredAt));
+        }
+    }
+
     private async Task<VacationRefundProcessResult> ProcessSubscriptionCoreAsync(
         Guid subscriptionPublicId,
         CancellationToken cancellationToken)
@@ -741,6 +797,7 @@ public sealed class VacationRefundService(
             },
             $"/vacation-refunds/{request.PublicId}",
             now));
+        await AddStaffTicketRaisedEventsAsync(request, subscription, now, cancellationToken);
 
         try
         {

@@ -1658,7 +1658,12 @@ class _DeliveryManagementScreenState
       backgroundColor: _deliveryAdminPage,
       appBar: AppBar(
         backgroundColor: _deliveryAdminPage,
-        title: Text('$branchName deliveries'),
+        title: Text(
+          '$branchName deliveries',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          softWrap: false,
+        ),
         actions: [
           IconButton(
             tooltip: 'Choose date',
@@ -1825,8 +1830,12 @@ class _DeliveryManagementScreenState
                         '$selectedCount selected',
                         style: const TextStyle(fontWeight: FontWeight.w700),
                       ),
-                      Row(
-                        mainAxisSize: MainAxisSize.min,
+                      // Nested Wrap, not a Row: the two text actions keep
+                      // their line when there is room and stack instead of
+                      // overflowing the card at phone widths.
+                      Wrap(
+                        spacing: DoodhSpacing.xs,
+                        crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
                           TextButton(
                             onPressed: selectedCount == readyCount
@@ -3333,6 +3342,13 @@ class _MissedOccurrenceCard extends StatelessWidget {
   }
 }
 
+/// Below the shared compact breakpoint the managed-delivery row switches from
+/// the in-row ListTile presentation to a stacked compact card. On a phone the
+/// status pill and the document reference cannot share one line: the pill is
+/// intrinsically sized, so it kept its full width and squeezed the reference
+/// into a handful of characters, forcing long references (e.g.
+/// `SUB/DB0001/26-27/000001`) to wrap at character boundaries.
+
 class _ManagedDeliveryTile extends StatelessWidget {
   const _ManagedDeliveryTile({
     required this.delivery,
@@ -3376,58 +3392,149 @@ class _ManagedDeliveryTile extends StatelessWidget {
     return delivery.sourceType.label;
   }
 
+  /// Selection control for ready-for-assignment rows, tracking/shipping icon
+  /// otherwise — identical semantics to the previous ListTile leading slot
+  /// (a null [onSelected] means the row is not selectable).
+  Widget _selectionControl() => onSelected == null
+      ? Icon(
+          delivery.isTrackingActive
+              ? Icons.location_searching
+              : Icons.local_shipping_outlined,
+        )
+      : Checkbox(value: selected, onChanged: (_) => onSelected!());
+
+  /// Single-line reference. `softWrap: false` plus ellipsis keeps the document
+  /// number from wrapping per character; the full value stays readable on the
+  /// detail screen, which renders it unbounded.
+  Widget _referenceText(BuildContext context) => Text(
+    delivery.displayReference,
+    maxLines: 1,
+    softWrap: false,
+    overflow: TextOverflow.ellipsis,
+    style: Theme.of(context).textTheme.titleMedium,
+  );
+
+  /// Status pill, optionally width-capped at the call site. The shared pill
+  /// keeps its intrinsic layout (no shared-component change); an oversized
+  /// label — e.g. at a large text scale — is scaled down instead of pushing
+  /// the reference out of the row.
+  Widget _statusPill({double? maxWidth}) {
+    final pill = DoodhStatusPill(
+      label: delivery.status.label,
+      tone: _deliveryTone(delivery.status),
+    );
+    if (maxWidth == null) return pill;
+    return ConstrainedBox(
+      constraints: BoxConstraints(maxWidth: maxWidth),
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        alignment: Alignment.centerRight,
+        child: pill,
+      ),
+    );
+  }
+
+  String get _metaLine =>
+      '${formatDeliveryDate(delivery.scheduledDate)} · ${_referenceLine()}';
+
   @override
   Widget build(BuildContext context) {
     final detail = _itemLine();
     // No Card here: rows live inside the white Admin Centre deliveries
     // card, separated by dividers like the catalogue product rows.
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        if (constraints.maxWidth < DoodhBreakpoints.compact) {
+          return _compactTile(context, detail);
+        }
+        return _wideTile(context, detail, constraints.maxWidth);
+      },
+    );
+  }
+
+  /// Tablet/desktop: the original two-line ListTile presentation, hardened so
+  /// the reference ellipsizes and the pill can never claim the whole title row.
+  Widget _wideTile(BuildContext context, String detail, double width) {
+    final bodySmall = Theme.of(context).textTheme.bodySmall;
     return ListTile(
+      key: ValueKey('managed-delivery-wide-${delivery.deliveryId}'),
       contentPadding: EdgeInsets.zero,
-      leading: onSelected == null
-          ? Icon(
-              delivery.isTrackingActive
-                  ? Icons.location_searching
-                  : Icons.local_shipping_outlined,
-            )
-          : Checkbox(value: selected, onChanged: (_) => onSelected!()),
+      leading: _selectionControl(),
       title: Row(
         children: [
-          Expanded(
-            child: Text(
-              delivery.displayReference,
-              style: Theme.of(context).textTheme.titleMedium,
-            ),
-          ),
-          const SizedBox(width: 8),
-          DoodhStatusPill(
-            label: delivery.status.label,
-            tone: _deliveryTone(delivery.status),
-          ),
+          Expanded(child: _referenceText(context)),
+          const SizedBox(width: DoodhSpacing.sm),
+          _statusPill(maxWidth: (width * 0.4).clamp(96.0, 220.0).toDouble()),
         ],
       ),
       subtitle: Padding(
-        padding: const EdgeInsets.only(top: 4),
+        padding: const EdgeInsets.only(top: DoodhSpacing.xs),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text(
-              '${formatDeliveryDate(delivery.scheduledDate)} · ${_referenceLine()}',
-              style: Theme.of(context).textTheme.bodySmall,
-            ),
+            Text(_metaLine, style: bodySmall),
             const SizedBox(height: 2),
-            Text(detail, style: Theme.of(context).textTheme.bodySmall),
+            Text(detail, style: bodySmall),
             const SizedBox(height: 2),
             Text(
               delivery.assignedEmployeeName ?? 'Unassigned',
-              style: Theme.of(context).textTheme.bodySmall
-                  ?.copyWith(color: DoodhColors.muted),
+              style: bodySmall?.copyWith(color: DoodhColors.muted),
             ),
           ],
         ),
       ),
       trailing: const Icon(Icons.chevron_right),
       onTap: onTap,
+    );
+  }
+
+  /// Phone: reference on one line, with status, date/source, assignee and the
+  /// item line stacked underneath at the card's full width.
+  Widget _compactTile(BuildContext context, String detail) {
+    final bodySmall = Theme.of(context).textTheme.bodySmall;
+    return InkWell(
+      key: ValueKey('managed-delivery-compact-${delivery.deliveryId}'),
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: DoodhSpacing.sm),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Row(
+              children: [
+                _selectionControl(),
+                const SizedBox(width: DoodhSpacing.sm),
+                Expanded(child: _referenceText(context)),
+                const SizedBox(width: DoodhSpacing.xs),
+                const Icon(Icons.chevron_right),
+              ],
+            ),
+            const SizedBox(height: DoodhSpacing.xs),
+            Wrap(
+              spacing: DoodhSpacing.sm,
+              runSpacing: DoodhSpacing.xs,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                _statusPill(maxWidth: 220),
+                Text(_metaLine, style: bodySmall),
+                Text(
+                  delivery.assignedEmployeeName ?? 'Unassigned',
+                  style: bodySmall?.copyWith(color: DoodhColors.muted),
+                ),
+              ],
+            ),
+            const SizedBox(height: DoodhSpacing.xs),
+            Text(
+              detail,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: bodySmall,
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

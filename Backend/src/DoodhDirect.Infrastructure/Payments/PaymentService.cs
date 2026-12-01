@@ -4,6 +4,7 @@ using System.Text.Json;
 using DoodhDirect.Application.Abstractions;
 using DoodhDirect.Application.Deliveries;
 using DoodhDirect.Application.Common;
+using DoodhDirect.Application.Identity;
 using DoodhDirect.Application.Integrations;
 using DoodhDirect.Application.Notifications;
 using DoodhDirect.Application.Payments;
@@ -1579,6 +1580,48 @@ public sealed class PaymentService(
             payment.FailedAt));
     }
 
+    /// New-subscription fan-out for assignment: the dairy and delivery
+    /// managers are notified when a subscription first activates, mirroring
+    /// the new one-time-order manager notification. Recipients are resolved
+    /// from persisted roles and branch assignments — never from client input —
+    /// scoped to the subscription branch (branch-specific or global). One
+    /// deterministic event per recipient keeps retries free of duplicates.
+    private async Task AddSubscriptionActivatedStaffEventsAsync(
+        Subscription subscription,
+        CancellationToken cancellationToken)
+    {
+        var staffRoleCodes = new[]
+        {
+            AuthorizationCodes.DairyManager,
+            AuthorizationCodes.DeliveryManager
+        };
+        var recipientIds = await dbContext.UserRoles
+            .AsNoTracking()
+            .Where(x => (x.BranchId == subscription.BranchId || x.BranchId == null)
+                && staffRoleCodes.Contains(x.Role.Code)
+                && x.Role.IsActive
+                && x.User.IsActive)
+            .Select(x => x.UserId)
+            .Distinct()
+            .ToListAsync(cancellationToken);
+
+        foreach (var userId in recipientIds)
+        {
+            notificationEventWriter.Add(new NotificationEventRequest(
+                userId,
+                NotificationEventTypes.SubscriptionActivated,
+                $"subscription:{subscription.PublicId:N}:activated:staff:{userId}",
+                new Dictionary<string, string>
+                {
+                    ["subscriptionId"] = subscription.PublicId.ToString(),
+                    ["branchName"] = subscription.BranchNameSnapshot,
+                    ["message"] = $"New subscription {subscription.ProductNameSnapshot} for {subscription.BranchNameSnapshot} is active and ready for assignment."
+                },
+                $"/delivery-management/branch/{subscription.BranchId}",
+                timeProvider.Now));
+        }
+    }
+
     private async Task ConfirmTargetAsync(
         Payment payment,
         DateTime indiaLocalNow,
@@ -1605,6 +1648,7 @@ public sealed class PaymentService(
         }
         if (payment.Subscription is not null)
         {
+            var wasActive = payment.Subscription.Status == SubscriptionStatus.Active;
             if (recoverCaptured)
             {
                 payment.Subscription.RecoverCapturedPayment(indiaLocalNow);
@@ -1612,6 +1656,15 @@ public sealed class PaymentService(
             else
             {
                 payment.Subscription.Activate(indiaLocalNow);
+            }
+            // New subscription work for assignment: the dairy and delivery
+            // managers are notified on the first activation only, mirroring
+            // the new-order manager fan-out. Replays find an already-active
+            // subscription and emit nothing extra.
+            if (!wasActive && payment.Subscription.Status == SubscriptionStatus.Active)
+            {
+                await AddSubscriptionActivatedStaffEventsAsync(
+                    payment.Subscription, cancellationToken);
             }
             return;
         }

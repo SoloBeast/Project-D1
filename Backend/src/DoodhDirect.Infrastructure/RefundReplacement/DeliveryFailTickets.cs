@@ -1,5 +1,6 @@
 using System.Text.Json;
 using DoodhDirect.Application.Common;
+using DoodhDirect.Application.Identity;
 using DoodhDirect.Application.Deliveries;
 using DoodhDirect.Application.MilkTesting;
 using DoodhDirect.Application.Notifications;
@@ -311,7 +312,57 @@ public sealed class DeliveryFailTicketCreator(
             $"/refund-replacements/{entity.PublicId}",
             now));
 
+        await AddStaffTicketRaisedEventsAsync(entity, delivery, deliveryNumber, now, cancellationToken);
+
         return new DeliveryFailTicketResult(entity, storedStorageKey, true);
+    }
+
+    /// New-ticket fan-out for automatic delivery-fail tickets: support staff
+    /// and the dairy manager are notified when the ticket is raised, mirroring
+    /// the customer-submit path. Branch-scoped plus global assignments; one
+    /// deterministic event per recipient keeps retries free of duplicates.
+    private async Task AddStaffTicketRaisedEventsAsync(
+        RefundReplacementRequest ticket,
+        Delivery delivery,
+        string deliveryNumber,
+        DateTime occurredAt,
+        CancellationToken cancellationToken)
+    {
+        var staffRoleCodes = new[]
+        {
+            AuthorizationCodes.Owner,
+            AuthorizationCodes.SystemAdmin,
+            AuthorizationCodes.DairyManager,
+            AuthorizationCodes.CustomerSupport
+        };
+        var recipientIds = await dbContext.UserRoles
+            .AsNoTracking()
+            .Where(x => (x.BranchId == delivery.BranchId || x.BranchId == null)
+                && staffRoleCodes.Contains(x.Role.Code)
+                && x.Role.IsActive
+                && x.User.IsActive)
+            .Select(x => x.UserId)
+            .Distinct()
+            .ToListAsync(cancellationToken);
+
+        var customerName = delivery.CustomerNameSnapshot;
+        foreach (var userId in recipientIds)
+        {
+            notificationEventWriter.Add(new NotificationEventRequest(
+                userId,
+                NotificationEventTypes.RefundReplacementSubmitted,
+                $"refund-replacement:{ticket.PublicId:N}:submitted:staff:{userId}",
+                new Dictionary<string, string>
+                {
+                    ["requestId"] = ticket.PublicId.ToString(),
+                    ["requestNumber"] = ticket.RequestNumber,
+                    ["deliveryNumber"] = deliveryNumber,
+                    ["customerName"] = customerName,
+                    ["message"] = $"New refund/replacement request {ticket.RequestNumber} from {customerName} for delivery {deliveryNumber}."
+                },
+                $"/staff/refund-replacements/{ticket.PublicId}",
+                occurredAt));
+        }
     }
 
     private static void Mutate(Action operation)

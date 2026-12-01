@@ -2031,7 +2031,12 @@ class _StaffRefundReplacementListScreenState
     final items = _visibleItems(state.staffPage?.items ?? const []);
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Refund / replacement requests'),
+        title: const Text(
+          'Refund / replacement requests',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          softWrap: false,
+        ),
         actions: [
           IconButton(
             key: const ValueKey('staff-refund-date-filter-action'),

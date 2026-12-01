@@ -797,10 +797,11 @@ class _SecurityStatusTile extends StatelessWidget {
     child: InkWell(
       borderRadius: DoodhRadii.mdRadius,
       onTap: onAction,
-      child: Padding(
-        padding: const EdgeInsets.all(DoodhSpacing.md),
-        child: Row(
-          children: [
+        child: Padding(
+          padding: const EdgeInsets.all(DoodhSpacing.md),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
             ExcludeSemantics(
               child: Container(
                 width: 44,
@@ -817,10 +818,17 @@ class _SecurityStatusTile extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(value, style: Theme.of(context).textTheme.titleMedium),
+                  Text(
+                    value,
+                    maxLines: 2,
+                    softWrap: true,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
                   const SizedBox(height: DoodhSpacing.xs),
                   Text(
                     subtitle,
+                    softWrap: true,
                     style: Theme.of(context).textTheme.bodySmall?.copyWith(
                       color: DoodhColors.muted,
                     ),
@@ -830,7 +838,10 @@ class _SecurityStatusTile extends StatelessWidget {
             ),
             if (pill != null) ...[
               const SizedBox(width: DoodhSpacing.sm),
-              pill!,
+              Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: pill!,
+              ),
             ],
             const SizedBox(width: DoodhSpacing.sm),
             ExcludeSemantics(
@@ -838,6 +849,10 @@ class _SecurityStatusTile extends StatelessWidget {
                 tooltip: actionTooltip,
                 onPressed: onAction,
                 icon: const Icon(Icons.edit_outlined, size: 20),
+                style: IconButton.styleFrom(
+                  minimumSize: const Size(40, 40),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
               ),
             ),
           ],

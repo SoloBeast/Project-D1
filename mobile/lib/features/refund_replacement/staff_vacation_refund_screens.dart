@@ -278,6 +278,8 @@ class _StaffVacationRefundDetailScreenState
                       _StaffVacationHero(request: request),
                       const SizedBox(height: 12),
                       VacationRefundCard(request: request),
+                      const SizedBox(height: 12),
+                      _StaffVacationInspectionCard(request: request),
                       if (request.decidedAt != null ||
                           request.completedAt != null) ...[
                         const SizedBox(height: 12),
@@ -606,6 +608,75 @@ class _StaffVacationHero extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// Read-only inspection of the subscription reference and frozen refund
+/// calculation tied to this authorized staff request.
+///
+/// Every value comes from the already-authorized staff vacation-refund
+/// payload ([VacationRefundRequest]) — no customer-owned subscription API is
+/// called, no navigation to `/subscriptions/:subscriptionId` is offered, and
+/// no value is recomputed. Empty references render as 'Not available'.
+class _StaffVacationInspectionCard extends StatelessWidget {
+  const _StaffVacationInspectionCard({required this.request});
+
+  final VacationRefundRequest request;
+
+  @override
+  Widget build(BuildContext context) {
+    final reference = request.subscriptionPublicId.trim();
+    final hasReference = reference.isNotEmpty;
+    return DoodhSectionCard(
+      key: const ValueKey('staff-vacation-inspection'),
+      icon: Icons.receipt_long_outlined,
+      title: 'Subscription reference & frozen calculation',
+      subtitle: 'Read-only · from this authorized request',
+      trailing: hasReference
+          ? CopyReferenceButton(
+              value: reference,
+              message: 'Subscription reference copied',
+            )
+          : null,
+      children: [
+        DoodhKeyValueRow(
+          label: 'Subscription reference',
+          value: hasReference ? reference : 'Not available',
+        ),
+        DoodhKeyValueRow(
+          label: 'Branch scope',
+          value: '${request.branchName} (${request.branchCode})',
+        ),
+        DoodhKeyValueRow(
+          label: 'Skipped deliveries (frozen)',
+          value: '${request.occurrenceCount}',
+        ),
+        DoodhKeyValueRow(
+          label: 'Per-delivery share (frozen)',
+          value:
+              '\u20B9${request.grossPerOccurrence.toStringAsFixed(2)} ${request.currency}',
+        ),
+        DoodhKeyValueRow(
+          label: 'Refund total (frozen)',
+          value:
+              '\u20B9${request.totalAmount.toStringAsFixed(2)} ${request.currency}',
+        ),
+        DoodhKeyValueRow(
+          label: 'Deduction (frozen)',
+          value:
+              '${request.deductionPercentage.toStringAsFixed(2)}% (vacation)',
+        ),
+        DoodhKeyValueRow(
+          label: 'Payable snapshot (frozen)',
+          value:
+              '\u20B9${request.payableAmountSnapshot.toStringAsFixed(2)} ${request.currency}',
+        ),
+        DoodhKeyValueRow(
+          label: 'Total entitlement snapshot',
+          value: '${request.totalEntitlementSnapshot} deliveries',
+        ),
+      ],
     );
   }
 }

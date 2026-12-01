@@ -14,6 +14,7 @@ import 'package:doodh_direct_mobile/features/customer/customer_models.dart';
 import 'package:doodh_direct_mobile/features/customer/google_map_coordinate_picker.dart';
 import 'package:doodh_direct_mobile/features/customer/location_permission.dart';
 import 'package:doodh_direct_mobile/features/customer/maps_script_loader.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
@@ -1282,6 +1283,9 @@ class _CustomerAddressEditScreenState
   /// is passed so [loadGoogleMapsScript] surfaces its canonical
   /// "not configured" error inside the picker.
   Future<void> _loadGoogleMaps() async {
+    // Native Android/iOS render through the google_maps_flutter plugin
+    // (manifest / GMSServices key), so no Web JavaScript loader is needed.
+    if (!kIsWeb) return;
     final token = ref.read(sessionControllerProvider).session?.accessToken;
     String? key;
     if (token != null) {

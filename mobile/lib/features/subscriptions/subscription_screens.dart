@@ -694,15 +694,23 @@ class _SubscriptionPlanCard extends StatelessWidget {
                 children: [
                   Text(
                     subscription.productName,
+                    maxLines: 2,
+                    softWrap: true,
+                    overflow: TextOverflow.ellipsis,
                     style: Theme.of(context).textTheme.titleLarge,
                   ),
                   const SizedBox(height: DoodhSpacing.xs),
-                  Text(subscription.formattedQuantity),
+                  Text(
+                    subscription.formattedQuantity,
+                    maxLines: 2,
+                    softWrap: true,
+                    overflow: TextOverflow.ellipsis,
+                  ),
                 ],
               ),
             ),
             const SizedBox(width: DoodhSpacing.xs),
-            _SubscriptionStatusPill(status: subscription.status),
+            Flexible(child: _SubscriptionStatusPill(status: subscription.status)),
           ],
         ),
         const SizedBox(height: DoodhSpacing.md),
@@ -874,12 +882,18 @@ class _SubscriptionDetailScreenState
                   children: [
                     Text(
                       subscription.productName,
+                      maxLines: 2,
+                      softWrap: true,
+                      overflow: TextOverflow.ellipsis,
                       style: Theme.of(context).textTheme.titleLarge
                           ?.copyWith(color: Colors.white),
                     ),
                     const SizedBox(height: DoodhSpacing.xs),
                     Text(
                       subscription.formattedQuantity,
+                      maxLines: 2,
+                      softWrap: true,
+                      overflow: TextOverflow.ellipsis,
                       style: Theme.of(context).textTheme.bodyMedium
                           ?.copyWith(color: Colors.white70),
                     ),
@@ -910,7 +924,9 @@ class _SubscriptionDetailScreenState
                 ),
               ),
               const SizedBox(width: DoodhSpacing.xs),
-              _SubscriptionStatusPill(status: subscription.status),
+              Flexible(
+                child: _SubscriptionStatusPill(status: subscription.status),
+              ),
             ],
           ),
         );

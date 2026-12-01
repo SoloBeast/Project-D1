@@ -1,6 +1,8 @@
 import 'package:doodh_direct_mobile/core/theme/doodh_theme.dart';
 import 'package:doodh_direct_mobile/features/customer/current_location_provider.dart';
 import 'package:doodh_direct_mobile/features/customer/location_permission.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 
@@ -237,28 +239,42 @@ class _GoogleMapCoordinatePickerState extends State<GoogleMapCoordinatePicker>
                     onMapCreated: _restoreInitialCamera,
                     onTap: _selectLocation,
                     onCameraMove: _moveCamera,
+                    // The picker is embedded in a vertically scrolling
+                    // ListView. On Android the native map is an AndroidView,
+                    // so without an eager recognizer the surrounding scroll
+                    // view wins the gesture arena and pinch-to-zoom /
+                    // one-finger drags never reach the map.
+                    gestureRecognizers:
+                        <Factory<OneSequenceGestureRecognizer>>{
+                      Factory<OneSequenceGestureRecognizer>(
+                        () => EagerGestureRecognizer(),
+                      ),
+                    },
+                    zoomGesturesEnabled: true,
+                    scrollGesturesEnabled: true,
+                    rotateGesturesEnabled: true,
+                    tiltGesturesEnabled: true,
                     zoomControlsEnabled: true,
                     mapToolbarEnabled: false,
                   );
               return Stack(
                 children: [
                   Positioned.fill(child: map),
+                  // Top-right only (no left edge): a full-width entry
+                  // here would absorb touches across the whole top strip
+                  // and block map taps/drags/pinches in that area.
                   Positioned(
                     top: 8,
-                    left: 8,
                     right: 8,
-                    child: Align(
-                      alignment: Alignment.topRight,
-                      child: OutlinedButton.icon(
-                        onPressed: _isLocating ? null : _useCurrentLocation,
-                        icon: _isLocating
-                            ? const SizedBox.square(
-                                dimension: 16,
-                                child: CircularProgressIndicator(strokeWidth: 2),
-                              )
-                            : const Icon(Icons.my_location_outlined),
-                        label: const Text('Use my current location'),
-                      ),
+                    child: OutlinedButton.icon(
+                      onPressed: _isLocating ? null : _useCurrentLocation,
+                      icon: _isLocating
+                          ? const SizedBox.square(
+                              dimension: 16,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Icon(Icons.my_location_outlined),
+                      label: const Text('Use my current location'),
                     ),
                   ),
                   if (_locationError != null)

@@ -512,6 +512,15 @@ public sealed class RefundReplacementService(
                 "Your refund/replacement request has been submitted for review.",
                 now);
 
+            await AddStaffTicketRaisedEventsAsync(
+                entity.PublicId,
+                entity.RequestNumber,
+                entity.BranchId,
+                delivery.DeliveryNumber ?? delivery.ReferenceNumber,
+                customer.DisplayName ?? delivery.CustomerNameSnapshot,
+                now,
+                cancellationToken);
+
             await dbContext.SaveChangesAsync(cancellationToken);
             result = ToResult(entity, order, delivery, customer, branch, rejectedMilkTest, null, null);
         }, cancellationToken);
@@ -685,6 +694,15 @@ public sealed class RefundReplacementService(
             $"refund-replacement:{entity.PublicId:N}:submitted",
             "Your refund/replacement request has been submitted for review.",
             now);
+
+        await AddStaffTicketRaisedEventsAsync(
+            entity.PublicId,
+            entity.RequestNumber,
+            entity.BranchId,
+            delivery.DeliveryNumber ?? delivery.ReferenceNumber,
+            customer.DisplayName ?? delivery.CustomerNameSnapshot,
+            now,
+            cancellationToken);
 
         await dbContext.SaveChangesAsync(cancellationToken);
         return ToResult(entity, null, delivery, customer, branch, null, null, null);
@@ -3635,6 +3653,56 @@ public sealed class RefundReplacementService(
     }
 
     /// <summary>
+    /// New-ticket fan-out: support staff and the dairy manager are notified
+    /// whenever a refund/replacement ticket is raised (customer submit or
+    /// automatic delivery-fail ticket), not only when the customer later
+    /// records a choice. Branch-scoped plus global assignments; one
+    /// deterministic event per recipient keeps retries free of duplicates.
+    private async Task AddStaffTicketRaisedEventsAsync(
+        Guid requestPublicId,
+        string requestNumber,
+        long branchId,
+        string deliveryNumber,
+        string customerName,
+        DateTime occurredAt,
+        CancellationToken cancellationToken)
+    {
+        var staffRoleCodes = new[]
+        {
+            AuthorizationCodes.Owner,
+            AuthorizationCodes.SystemAdmin,
+            AuthorizationCodes.DairyManager,
+            AuthorizationCodes.CustomerSupport
+        };
+        var recipientIds = await dbContext.UserRoles
+            .AsNoTracking()
+            .Where(x => (x.BranchId == branchId || x.BranchId == null)
+                && staffRoleCodes.Contains(x.Role.Code)
+                && x.Role.IsActive
+                && x.User.IsActive)
+            .Select(x => x.UserId)
+            .Distinct()
+            .ToListAsync(cancellationToken);
+
+        foreach (var userId in recipientIds)
+        {
+            notificationEventWriter.Add(new NotificationEventRequest(
+                userId,
+                NotificationEventTypes.RefundReplacementSubmitted,
+                $"refund-replacement:{requestPublicId:N}:submitted:staff:{userId}",
+                new Dictionary<string, string>
+                {
+                    ["requestId"] = requestPublicId.ToString(),
+                    ["requestNumber"] = requestNumber,
+                    ["deliveryNumber"] = deliveryNumber,
+                    ["customerName"] = customerName,
+                    ["message"] = $"New refund/replacement request {requestNumber} from {customerName} for delivery {deliveryNumber}."
+                },
+                $"/staff/refund-replacements/{requestPublicId}",
+                occurredAt));
+        }
+    }
+
     /// D1-B: fans the recorded choice out to branch Admin / Dairy Manager /
     /// Support staff (global assignments included). One deterministic event per
     /// recipient keeps retries free of duplicate notifications.

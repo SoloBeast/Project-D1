@@ -77,4 +77,98 @@ public sealed class CatalogueUpsertApiRequestTests
         Assert.Null(apiRequest!.ApplicableChargeIds);
         Assert.Null(apiRequest.ToApplicationRequest().ApplicableChargeIds);
     }
+
+    // -----------------------------------------------------------------
+    // Location eligibility (`allowOrderOutsideBranchRadius`).
+    //
+    // Same class of defect as the charge ids above: the property was missing
+    // from the DTO entirely, so the binder dropped it, the application request
+    // received null, `ApplyOutsideRadiusFlag` preserved the stored value, and
+    // the admin saw HTTP 200 with the switch reverting on refresh.
+    // -----------------------------------------------------------------
+
+    private const string MobilePayloadWithOutsideRadiusEnabled = """
+        {
+          "sku": "MLK001",
+          "name": "Cow Milk",
+          "description": "Cow Milk",
+          "categoryId": "11111111-1111-1111-1111-111111111111",
+          "unitOfMeasure": "litre",
+          "price": 60,
+          "branchIds": ["22222222-2222-2222-2222-222222222222"],
+          "applicableChargeIds": [],
+          "allowOrderOutsideBranchRadius": true
+        }
+        """;
+
+    private const string MobilePayloadWithOutsideRadiusDisabled = """
+        {
+          "sku": "MLK001",
+          "name": "Cow Milk",
+          "description": "Cow Milk",
+          "categoryId": "11111111-1111-1111-1111-111111111111",
+          "unitOfMeasure": "litre",
+          "price": 60,
+          "branchIds": ["22222222-2222-2222-2222-222222222222"],
+          "applicableChargeIds": [],
+          "allowOrderOutsideBranchRadius": false
+        }
+        """;
+
+    [Fact]
+    public void UpsertProduct_BindsOutsideRadiusFlag_FromMobilePayload()
+    {
+        var apiRequest = JsonSerializer.Deserialize<UpsertProductApiRequest>(
+            MobilePayloadWithOutsideRadiusEnabled, WebDefaults);
+
+        Assert.NotNull(apiRequest);
+        Assert.True(apiRequest!.AllowOrderOutsideBranchRadius);
+        Assert.True(apiRequest.ToApplicationRequest().AllowOrderOutsideBranchRadius);
+    }
+
+    [Fact]
+    public void UpsertProduct_ForwardsDisabledOutsideRadiusFlag_AsFalseNotNull()
+    {
+        var apiRequest = JsonSerializer.Deserialize<UpsertProductApiRequest>(
+            MobilePayloadWithOutsideRadiusDisabled, WebDefaults);
+
+        Assert.NotNull(apiRequest);
+        // `false` must survive as an explicit value — treating it as "not
+        // supplied" would make the flag impossible to turn off.
+        Assert.False(apiRequest!.AllowOrderOutsideBranchRadius);
+        Assert.False(apiRequest.ToApplicationRequest().AllowOrderOutsideBranchRadius);
+    }
+
+    [Fact]
+    public void UpsertProduct_OmittedOutsideRadiusFlag_StaysNullSoUpdatePreserves()
+    {
+        var apiRequest = JsonSerializer.Deserialize<UpsertProductApiRequest>(MobilePayload, WebDefaults);
+
+        Assert.NotNull(apiRequest);
+        Assert.Null(apiRequest!.AllowOrderOutsideBranchRadius);
+        Assert.Null(apiRequest.ToApplicationRequest().AllowOrderOutsideBranchRadius);
+    }
+
+    [Fact]
+    public void UpsertProduct_ExplicitNullOutsideRadiusFlag_StaysNullSoUpdatePreserves()
+    {
+        const string payloadWithNullFlag = """
+            {
+              "sku": "MLK001",
+              "name": "Cow Milk",
+              "description": null,
+              "categoryId": "11111111-1111-1111-1111-111111111111",
+              "unitOfMeasure": "litre",
+              "price": 60,
+              "branchIds": ["22222222-2222-2222-2222-222222222222"],
+              "allowOrderOutsideBranchRadius": null
+            }
+            """;
+
+        var apiRequest = JsonSerializer.Deserialize<UpsertProductApiRequest>(payloadWithNullFlag, WebDefaults);
+
+        Assert.NotNull(apiRequest);
+        Assert.Null(apiRequest!.AllowOrderOutsideBranchRadius);
+        Assert.Null(apiRequest.ToApplicationRequest().AllowOrderOutsideBranchRadius);
+    }
 }

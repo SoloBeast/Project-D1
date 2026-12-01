@@ -168,6 +168,11 @@ abstract final class DoodhMotion {
 abstract final class DoodhBreakpoints {
   static const compact = 600.0;
   static const medium = 900.0;
+
+  /// Desktop threshold for table-style admin screens: at and above this width
+  /// the dense data table is kept, below it the screen presents cards.
+  static const wide = 1000.0;
+
   static const expanded = 1200.0;
 
   /// Classifies a width into a coarse size bucket.
